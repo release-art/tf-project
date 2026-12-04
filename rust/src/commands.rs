@@ -887,7 +887,7 @@ pub struct DriftEntry {
     pub reason: Option<String>,
 }
 
-/// `tfp drift`: `terraform plan -detailed-exitcode` in every initialised, unprotected slot, one after the other.
+/// `tfp drift`: `terraform plan -detailed-exitcode` in every initialised slot, protected ones included, one after the other.
 /// No plan is saved, so a slot's saved plan is left as it is, and the active slot does not move.
 pub fn do_drift(config: &Config, ctx: &mut Ctx) -> Vec<DriftEntry> {
     let last = ctx.terraform.last_invocation.take();
@@ -906,7 +906,6 @@ fn drift_one(config: &Config, ctx: &mut Ctx, slot: &ResolvedSlot) -> DriftEntry 
         reason,
     };
     let state = match load_state(config, &slot.name) {
-        _ if slot.protected => Err(entry(DriftResult::Skipped, Some("protected".into()))),
         Ok(Some(state)) => Ok(state),
         Ok(None) => Err(entry(
             DriftResult::Skipped,
@@ -1581,7 +1580,7 @@ pub(crate) mod tests {
         std::fs::write(c.tfplan_file("dev"), "saved").unwrap();
         std::fs::write(c.tfplan_meta("dev"), "meta").unwrap();
         p.tfvars("prod", r#"{"header":"terraform","project":"demo","protected":true}"#);
-        for slot in ["nodata", "secret", "zz"] {
+        for slot in ["nodata", "prod", "secret", "zz"] {
             p.tfvars(slot, r#"{"header":"terraform","project":"demo"}"#);
             do_use(&c, &mut Streams::default().ctx(&p.root), slot, &[]).unwrap();
         }
@@ -1606,7 +1605,7 @@ pub(crate) mod tests {
                 .starts_with("error: Slot \"nodata\" has lost its .terraform directory"),
             "{described:?}"
         );
-        assert_eq!(described[2], ("prod".into(), "skipped: protected".into()));
+        assert_eq!(described[2], ("prod".into(), "drift".into()));
         assert!(
             described[3].1.starts_with("error: ") && described[3].1.contains("vault://"),
             "{described:?}"
@@ -1619,7 +1618,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(c.tfplan_meta("dev")).unwrap(), "meta");
         assert_eq!(crate::state::read_active(&c).unwrap().as_deref(), Some("dev"));
         let calls = p.terraform_calls();
-        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls.len(), 2, "{calls:?}");
         assert!(calls[0].ends_with(" -detailed-exitcode -lock=false -input=false") && !calls[0].contains("-out="));
         assert!(c.last_invocation("dev").exists());
     }

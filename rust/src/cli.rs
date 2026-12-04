@@ -15,11 +15,22 @@ use crate::{Ctx, Error, Result, say, slots};
 /// Terraform / OpenTofu wrapper with named per-tfvars slots, cached `.terraform/`, secret injection and apply-safety
 /// guards. `tfp tf ...` runs any other Terraform command in the active slot.
 #[derive(Debug, Parser)]
+#[expect(clippy::struct_excessive_bools, reason = "each is a command-line flag")]
 #[command(name = "tf-project", disable_version_flag = true)]
 struct Cli {
-    /// Operate against this slot for this invocation (does not change the saved active slot).
-    #[arg(short, long)]
-    slot: Option<String>,
+    /// Operate against this slot for this invocation (does not change the saved active slot). Several slots,
+    /// comma-separated or repeated, run the command in each in turn.
+    #[arg(short, long, value_delimiter = ',', conflicts_with = "all_slots")]
+    slot: Vec<String>,
+    /// Run the command in every slot in turn, protected ones excepted.
+    #[arg(long)]
+    all_slots: bool,
+    /// With `--all-slots`, run in protected slots too.
+    #[arg(long, requires = "all_slots")]
+    include_protected: bool,
+    /// With several slots, stop at the first slot that fails; the rest are not run.
+    #[arg(long)]
+    fail_fast: bool,
     /// Show version and exit.
     #[arg(long)]
     version: bool,
@@ -43,21 +54,21 @@ enum Cmd {
 }
 
 /// Arguments after `--` go to Terraform verbatim. Unknown `-flags` anywhere are moved there too.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 struct Extra {
     /// Passed to Terraform as given.
     #[arg(last = true, value_name = "TERRAFORM_ARGS")]
     extra: Vec<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 struct Targets {
     /// Limit to a resource address (repeatable).
     #[arg(short = 't', long = "target", value_name = "RESOURCE")]
     targets: Vec<String>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum Wrapped {
     /// Switch to a slot: a slot name (banner `slot`, or tfvars stem) or a tfvars path. Runs `terraform init` only
     /// when the slot was never initialised or its backend changed.
@@ -136,7 +147,7 @@ enum Wrapped {
     Last,
     /// Summary of the active slot.
     Status,
-    /// Check every initialised, unprotected slot for drift with `terraform plan -detailed-exitcode`. Exits 0 when
+    /// Check every initialised slot, protected ones included, for drift with `terraform plan -detailed-exitcode`. Exits 0 when
     /// all are clean, 2 when any drifted, 1 when any failed. Saves no plan and leaves the active slot alone.
     Drift {
         /// Emit the summary as JSON (Terraform's output goes to stderr).
@@ -151,7 +162,7 @@ enum Wrapped {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum StateCmd {
     /// List resources in the state.
     List {
@@ -222,7 +233,7 @@ enum SelfCmd {
     WithConfig(SelfWithConfig),
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum SelfWithConfig {
     /// Inspect or reset saved per-slot state.
     #[command(subcommand)]
@@ -265,7 +276,7 @@ enum ConfigCmd {
     Path,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum SelfStateCmd {
     /// Print the saved slot state as JSON.
     Show {
@@ -281,7 +292,7 @@ enum SelfStateCmd {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum BannerCmd {
     /// Parse and validate a tfvars banner.
     Check {
@@ -290,7 +301,7 @@ enum BannerCmd {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum SnapshotCmd {
     /// Pull the remote tfstate to a local file.
     Create {
@@ -310,7 +321,7 @@ enum SnapshotCmd {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum ProvidersCmd {
     /// Run `terraform providers lock` for linux amd64 + arm64, the host, and `extra_lock_platforms`.
     Lock {
@@ -370,9 +381,18 @@ pub fn run(args: Vec<String>, ctx: &mut Ctx) -> i32 {
         Ok(cli) => cli,
         Err(e) => return clap_exit(ctx, &e),
     };
-    ctx.slot_flag = cli.slot;
     ctx.terraform.verbose = verbose;
     ctx.terraform.dry_run = dry_run;
+    let many = if cli.all_slots {
+        Some(Many::All {
+            include_protected: cli.include_protected,
+        })
+    } else if cli.slot.len() > 1 {
+        Some(Many::Named(cli.slot))
+    } else {
+        ctx.slot_flag = cli.slot.into_iter().next();
+        None
+    };
     let result = match cli.command {
         _ if cli.version => {
             say!(ctx.out, "{}", env!("CARGO_PKG_VERSION"));
@@ -382,6 +402,34 @@ pub fn run(args: Vec<String>, ctx: &mut Ctx) -> i32 {
             let _ = write!(ctx.err, "{}", Cli::command().render_help());
             Ok(2)
         }
+        Some(command) if let Some(many) = many => match command {
+            Cmd::Wrapped(c)
+                if !matches!(
+                    c,
+                    Wrapped::Use { .. }
+                        | Wrapped::Ls { .. }
+                        | Wrapped::Rm { .. }
+                        | Wrapped::Fmt(_)
+                        | Wrapped::Drift { .. }
+                ) =>
+            {
+                with_config(ctx, |config, ctx| {
+                    Ok(each_slot(config, ctx, many, cli.fail_fast, |config, ctx| {
+                        dispatch(config, ctx, c.clone())
+                    }))
+                })
+            }
+            Cmd::Self_(SelfCmd::WithConfig(c)) if !matches!(c, SelfWithConfig::Doctor | SelfWithConfig::Banner(_)) => {
+                with_config(ctx, |config, ctx| {
+                    Ok(each_slot(config, ctx, many, cli.fail_fast, |config, ctx| {
+                        self_command(config, ctx, c.clone())
+                    }))
+                })
+            }
+            _ => Err(Error::Msg(
+                "This command doesn't run per slot: drop `--all-slots` or the extra `-s` slots.".into(),
+            )),
+        },
         Some(Cmd::Self_(SelfCmd::Init)) => sc::do_self_init(&ctx.cwd)
             .map(|path| report(ctx, &format!("Wrote tf_project config to {}", path.display()))),
         Some(Cmd::Self_(SelfCmd::Config(ConfigCmd::Path))) => {
@@ -398,6 +446,11 @@ pub fn run(args: Vec<String>, ctx: &mut Ctx) -> i32 {
         Some(Cmd::Self_(SelfCmd::WithConfig(command))) => with_config(ctx, |c, ctx| self_command(c, ctx, command)),
         Some(Cmd::Wrapped(command)) => with_config(ctx, |c, ctx| dispatch(c, ctx, command)),
     };
+    exit_code(ctx, result)
+}
+
+/// The exit code for `result`, printing the error if there is one.
+fn exit_code(ctx: &mut Ctx, result: Result<i32>) -> i32 {
     match result {
         Ok(code) | Err(Error::Exit(code)) => code,
         Err(e) => {
@@ -405,6 +458,72 @@ pub fn run(args: Vec<String>, ctx: &mut Ctx) -> i32 {
             1
         }
     }
+}
+
+/// The slots a command runs in, one after the other, when it runs in more than one.
+#[derive(Debug)]
+enum Many {
+    /// `-s a,b`: these, protected or not.
+    Named(Vec<String>),
+    /// `--all-slots`: every slot a banner defines.
+    All {
+        /// `--include-protected`.
+        include_protected: bool,
+    },
+}
+
+/// One slot's line in the summary after a run in several slots.
+#[derive(Debug)]
+struct SlotRun {
+    /// The slot.
+    slot: String,
+    /// The command's exit code there; none when `--fail-fast` stopped before it.
+    code: Option<i32>,
+}
+
+/// Run `f` in each slot of `many` in turn, carrying on past failures unless `fail_fast`, then print a summary to
+/// stderr. Exits with the first failure's code, or 0.
+fn each_slot(
+    config: &Config,
+    ctx: &mut Ctx,
+    many: Many,
+    fail_fast: bool,
+    mut f: impl FnMut(&Config, &mut Ctx) -> Result<i32>,
+) -> i32 {
+    let names: Vec<String> = match many {
+        Many::Named(names) => names,
+        Many::All { include_protected } => slots::list_slots(config)
+            .into_iter()
+            .filter(|s| include_protected || !s.protected)
+            .map(|s| s.name)
+            .collect(),
+    };
+    let mut runs = Vec::with_capacity(names.len());
+    let mut failed = false;
+    for slot in names {
+        if failed && fail_fast {
+            runs.push(SlotRun { slot, code: None });
+            continue;
+        }
+        say!(ctx.err, "==== slot {slot:?} ====");
+        ctx.slot_flag = Some(slot.clone());
+        ctx.terraform.last_invocation = Some(config.last_invocation(&slot));
+        let result = f(config, ctx);
+        let code = exit_code(ctx, result);
+        failed |= code != 0;
+        runs.push(SlotRun { slot, code: Some(code) });
+    }
+    let width = runs.iter().map(|r| r.slot.chars().count()).max().unwrap_or(0).max(4);
+    say!(ctx.err, "{:<width$}  RESULT", "SLOT");
+    for r in &runs {
+        let result = match r.code {
+            Some(0) => "ok".into(),
+            Some(code) => format!("exit {code}"),
+            None => "not run".into(),
+        };
+        say!(ctx.err, "{:<width$}  {result}", r.slot);
+    }
+    runs.iter().filter_map(|r| r.code).find(|&c| c != 0).unwrap_or(0)
 }
 
 /// Load the config, point `tfp last` recording at the slot the command runs against, and run `f`.
@@ -1999,6 +2118,59 @@ secret_sources:
         let checks = crate::self_commands::do_self_doctor(&p.config(), Some(p.path("bin").as_os_str()));
         let az = checks.iter().find(|c| c.name == "azure identity").unwrap();
         assert!(!az.ok && az.detail.starts_with("`az` not found"), "{}", az.detail);
+    }
+
+    #[test]
+    fn several_slots_run_one_after_the_other() {
+        let (p, c) = bound("[ \"$2\" = plan ] && case \"$TF_DATA_DIR\" in */qa/*) exit 3;; esac\nexit 0");
+        p.tfvars("qa", r#"{"header":"terraform","project":"demo"}"#);
+        p.tfvars("prod", r#"{"header":"terraform","project":"demo","protected":true}"#);
+        assert_eq!(tfp(&p, &["use", "qa"]).0, 0);
+        assert_eq!(tfp(&p, &["use", "dev"]).0, 0);
+        // `--all-slots` leaves protected slots out and carries on past a failure.
+        let (code, _, err) = tfp(&p, &["--all-slots", "plan"]);
+        assert_eq!(code, 3, "{err}");
+        assert!(err.starts_with("==== slot \"dev\" ====\n"), "{err}");
+        assert!(err.ends_with("SLOT  RESULT\ndev   ok\nqa    exit 3\n"), "{err}");
+        assert!(!err.contains("prod"), "{err}");
+        // `--include-protected` adds them; prod was never `tfp use`d.
+        let (code, _, err) = tfp(&p, &["--all-slots", "--include-protected", "plan"]);
+        assert_eq!(code, 1, "{err}");
+        assert!(
+            err.contains("Slot \"prod\" isn't initialised") && err.contains("prod  exit 1\n"),
+            "{err}"
+        );
+        // `--fail-fast` stops at the first failure.
+        let (code, _, err) = tfp(&p, &["--fail-fast", "-s", "qa,dev", "plan"]);
+        assert_eq!(code, 3, "{err}");
+        assert!(
+            !err.contains("==== slot \"dev\"") && err.ends_with("qa    exit 3\ndev   not run\n"),
+            "{err}"
+        );
+        // An explicit list, comma-separated or repeated, in the order given; self commands too.
+        let (code, out, err) = tfp(&p, &["-s", "qa,dev", "status"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.starts_with("slot        = qa (via") && out.contains("slot        = dev (via"),
+            "{out}"
+        );
+        assert!(err.ends_with("SLOT  RESULT\nqa    ok\ndev   ok\n"), "{err}");
+        assert_eq!(tfp(&p, &["-s", "dev", "-s", "qa", "self", "state", "show"]).0, 0);
+        assert_eq!(crate::state::read_active(&c).unwrap().as_deref(), Some("dev"));
+        // Commands that aren't per slot, and flags that don't go together.
+        for args in [
+            &["--all-slots", "ls"][..],
+            &["-s", "dev,qa", "self", "doctor"],
+            &["--all-slots", "self", "init"],
+        ] {
+            let (code, _, err) = tfp(&p, args);
+            assert!(
+                code == 1 && err.starts_with("This command doesn't run per slot"),
+                "{args:?}: {err}"
+            );
+        }
+        assert_eq!(tfp(&p, &["--include-protected", "plan"]).0, 2);
+        assert_eq!(tfp(&p, &["-s", "dev", "--all-slots", "plan"]).0, 2);
     }
 
     #[test]

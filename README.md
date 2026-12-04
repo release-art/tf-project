@@ -107,6 +107,7 @@ If anything looks off, `tfp self doctor` checks your setup.
 | `tfp drift` | Plan every slot without saving, and report which ones drifted. |
 | `tfp tf <anything>` | Any other Terraform command, run in the active slot. |
 | `tfp -s prod plan` | Run one command against another slot without switching. |
+| `tfp --all-slots plan` | Run it in every unprotected slot in turn (`-s dev,qa` for a list, `--include-protected` for all). |
 | `tfp --dry-run …` | Show the Terraform command line instead of running it. |
 
 ## Learn more

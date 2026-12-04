@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `-s` takes several slots (`-s dev,qa`, or `-s` repeated), and
+  `--all-slots` takes every unprotected slot (`--include-protected` adds the
+  rest). The command runs in each in turn, carries on past failures (or
+  stops at the first with `--fail-fast`), and ends with a summary on stderr.
+
+### Changed
+- `tfp drift` also checks protected slots. It is read-only, so there is
+  nothing to confirm.
+
 ## [0.4.0] - 2026-11-27
 
 ### Fixed

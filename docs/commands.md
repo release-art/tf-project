@@ -14,6 +14,40 @@ TFP_SLOT=dev tfp plan    # dev in this shell only
 tfp -s staging plan      # staging for this one command
 ```
 
+### Several slots at once
+
+`-s` takes several slots, comma-separated or repeated, and `--all-slots` takes
+every slot except protected ones; add `--include-protected` for those too.
+The command then runs in each slot in turn, in the order given (by name for
+`--all-slots`):
+
+```sh
+tfp -s dev,qa plan                       # dev, then qa
+tfp --all-slots plan                     # every unprotected slot
+tfp --all-slots --include-protected apply
+```
+
+Each slot's run starts with a `==== slot "dev" ====` line on stderr. A failure
+in one slot doesn't stop the rest unless you pass `--fail-fast`, which leaves
+the remaining slots `not run`:
+
+```sh
+tfp --fail-fast -s dev,qa,prod apply     # stop at the first slot that fails
+```
+
+At the end a summary goes to stderr:
+
+```text
+SLOT  RESULT
+dev   ok
+qa    exit 1
+```
+
+The exit code is the first failing slot's code, or 0. Protected slots still
+ask for their name before a change, one by one. Commands that don't act on a
+slot (`use`, `ls`, `rm`, `fmt`, `drift`, `self init`, `self config`,
+`self doctor`, `self banner`) refuse more than one slot.
+
 ## Switching and inspecting slots
 
 | Command | What it does |
@@ -62,12 +96,12 @@ prints a summary:
 ```text
 SLOT  RESULT
 dev   clean
-prod  skipped: protected
+prod  clean
 qa    drift
 ```
 
-It saves no plan and doesn't change the active slot. Protected slots and
-slots never initialised are skipped. It exits 0 when all checked slots are
+It saves no plan and doesn't change the active slot. Protected slots are
+checked too; slots never initialised are skipped. It exits 0 when all checked slots are
 clean, 2 when any drifted, 1 when any failed. `--json` prints the summary as
 `{"slot", "result", "reason"}` objects, with Terraform's output on stderr.
 
@@ -77,7 +111,10 @@ clean, 2 when any drifted, 1 when any failed. `--json` prints the summary as
 | --- | --- |
 | `--dry-run` | Print the Terraform command lines and run nothing. Secret references are still resolved. |
 | `--verbose` | Print each Terraform command line before running it. |
-| `-s <slot>` | Use another slot for this command. Goes before the command name. |
+| `-s <slot>[,<slot>...]` | Use another slot, or run in several slots in turn; see [above](#several-slots-at-once). Goes before the command name. |
+| `--all-slots` | Run in every unprotected slot in turn. Goes before the command name. |
+| `--include-protected` | With `--all-slots`, protected slots too. |
+| `--fail-fast` | With several slots, stop at the first slot that fails. |
 | `--version` | Print the version. |
 
 `--dry-run` and `--verbose` can go anywhere before a `--`.

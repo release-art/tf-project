@@ -247,7 +247,10 @@ mod tests {
         assert_eq!(summary["slot_is_explicit"], true);
         assert_eq!(summary["env"], json!({"A": "1"}));
         assert_eq!(summary["protected"], false);
-        assert_eq!(summary["source_root"], p.path("terraform/demo").display().to_string());
+        assert_eq!(
+            std::path::Path::new(summary["source_root"].as_str().unwrap()),
+            p.path("terraform/demo")
+        );
         let bad = p.tfvars("qa", r#"{"header":"terraform","project":"demo","state_key":"x"}"#);
         assert!(render_summary(&find_banner(&bad).unwrap(), &bad, &p.config()).is_err());
     }

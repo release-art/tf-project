@@ -410,7 +410,7 @@ mod tests {
         );
         assert_eq!(
             reasons[3],
-            format!("{} (no banner)", p.path("tfvars/none.tfvars").display())
+            format!("{} (no banner)", p.path("tfvars").join("none.tfvars").display())
         );
     }
 
@@ -427,7 +427,10 @@ mod tests {
             "{err}"
         );
         assert!(
-            err.contains("a/dev.tfvars\n  ") && err.ends_with("to share it on purpose."),
+            err.contains(&format!(
+                "{}\n  ",
+                std::path::Path::new("a").join("dev.tfvars").display()
+            )) && err.ends_with("to share it on purpose."),
             "{err}"
         );
         // A different container is a different state.

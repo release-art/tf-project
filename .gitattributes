@@ -1,0 +1,2 @@
+# Byte-for-byte fixtures (models.rs round-trips them): no CRLF on a Windows checkout.
+rust/tests/fixtures/** -text

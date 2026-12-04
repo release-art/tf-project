@@ -417,13 +417,19 @@ pub(crate) mod tests {
         std::fs::read_to_string(p.path("bin/az.log")).unwrap_or_default()
     }
 
+    /// What `std::env::join_paths` puts between `PATH` entries.
+    #[cfg(windows)]
+    const PATH_SEP: &str = ";";
+    #[cfg(not(windows))]
+    const PATH_SEP: &str = ":";
+
     #[test]
     fn a_configured_az_path_goes_first_on_path() {
         assert_eq!(az_search_path("az", Some("/x".into())), Some("/x".into()));
         assert_eq!(az_search_path("az", None), None);
         assert_eq!(
             az_search_path("/opt/az/bin/az", Some("/a:/b".into())),
-            Some("/opt/az/bin:/a:/b".into())
+            Some(format!("/opt/az/bin{PATH_SEP}/a:/b").into())
         );
         let inherited = az_search_path("/opt/az/bin/az", None).unwrap();
         assert!(inherited.to_string_lossy().starts_with("/opt/az/bin:"), "{inherited:?}");

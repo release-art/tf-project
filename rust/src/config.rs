@@ -340,8 +340,6 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use pretty_assertions::assert_eq;
 
     use super::{Config, locate};
@@ -397,7 +395,12 @@ mod tests {
              [tf_project.programs]\nop = \"tools/op\"\naz = \"/opt/az/bin/az\"\naws = \"aws2\"\n",
         )
         .unwrap();
-        assert_eq!(c.tmp_dir, Path::new("/abs/tmp"));
+        #[expect(
+            clippy::join_absolute_paths,
+            reason = "Windows gives `/abs/tmp` the project's drive, as join does"
+        )]
+        let abs_tmp = c.project_root.join("/abs/tmp");
+        assert_eq!(c.tmp_dir, abs_tmp);
         assert_eq!(c.plugin_cache_dir, Some(c.project_root.join("cache")));
         assert_eq!(
             c.terraform_binary,

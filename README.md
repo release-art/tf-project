@@ -112,6 +112,17 @@ If anything looks off, `tfp self doctor` checks your setup.
 
 ## Learn more
 
+Start with the [documentation index](https://github.com/release-art/tf-project/blob/main/docs/README.md). Newcomers:
+
+- [Concepts](https://github.com/release-art/tf-project/blob/main/docs/concepts.md): projects, slots, banners and the active slot.
+- [Adopting tfp in an existing repository](https://github.com/release-art/tf-project/blob/main/docs/guides/existing-repo.md):
+  point tfp at the state you already have, safely.
+- [Working with several environments](https://github.com/release-art/tf-project/blob/main/docs/guides/environments.md),
+  [Running tfp in CI](https://github.com/release-art/tf-project/blob/main/docs/guides/ci.md) and
+  [Troubleshooting](https://github.com/release-art/tf-project/blob/main/docs/troubleshooting.md).
+
+Reference:
+
 - [Configuration](https://github.com/release-art/tf-project/blob/main/docs/configuration.md):
   `tf_project.toml`, the tfvars banner, slot names, backend settings and the
   provider cache.

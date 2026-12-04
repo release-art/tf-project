@@ -107,9 +107,21 @@ If anything looks off, `tfp self doctor` checks your setup.
 | `tfp drift` | Plan every slot without saving, and report which ones drifted. |
 | `tfp tf <anything>` | Any other Terraform command, run in the active slot. |
 | `tfp -s prod plan` | Run one command against another slot without switching. |
+| `tfp --all-slots plan` | Run it in every unprotected slot in turn (`-s dev,qa` for a list, `--project`/`--exclude` to narrow it, `--include-protected` for all). |
 | `tfp --dry-run …` | Show the Terraform command line instead of running it. |
 
 ## Learn more
+
+Start with the [documentation index](https://github.com/release-art/tf-project/blob/main/docs/README.md). Newcomers:
+
+- [Concepts](https://github.com/release-art/tf-project/blob/main/docs/concepts.md): projects, slots, banners and the active slot.
+- [Adopting tfp in an existing repository](https://github.com/release-art/tf-project/blob/main/docs/guides/existing-repo.md):
+  point tfp at the state you already have, safely.
+- [Working with several environments](https://github.com/release-art/tf-project/blob/main/docs/guides/environments.md),
+  [Running tfp in CI](https://github.com/release-art/tf-project/blob/main/docs/guides/ci.md) and
+  [Troubleshooting](https://github.com/release-art/tf-project/blob/main/docs/troubleshooting.md).
+
+Reference:
 
 - [Configuration](https://github.com/release-art/tf-project/blob/main/docs/configuration.md):
   `tf_project.toml`, the tfvars banner, slot names, backend settings and the

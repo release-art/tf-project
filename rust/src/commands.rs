@@ -116,7 +116,7 @@ fn resolve_active_slot(config: &Config, ctx: &Ctx) -> Result<ActiveState> {
 }
 
 /// Before `tfp <action>` changes a protected slot, have its name typed at the terminal; with no terminal,
-/// `TFP_CONFIRM` must name it. `-y` and `--force` stand in for neither. `--dry-run` changes nothing, so asks nothing.
+/// `TFP_CONFIRM` must name it (it takes several, comma-separated). `-y` and `--force` stand in for neither. `--dry-run` changes nothing, so asks nothing.
 ///
 /// # Errors
 /// The name typed, or `TFP_CONFIRM`, is not the slot's.
@@ -137,7 +137,7 @@ fn confirm_protected_with(
     }
     if !ctx.interactive {
         return match ctx.confirm_env.as_deref() {
-            Some(name) if name == slot => Ok(()),
+            Some(names) if names.split(',').any(|name| name == slot) => Ok(()),
             Some(name) => Err(Error::Msg(format!(
                 "slot {slot:?} is protected and TFP_CONFIRM={name:?} does not name it. Refusing `tfp {action}`."
             ))),
@@ -238,7 +238,22 @@ impl PlanSummary {
 /// What the slot's saved plan does, from `terraform show -json`; a warning instead when that fails, since the summary
 /// must never be what stops an apply.
 fn plan_summary(config: &Config, state: &MyState) -> String {
-    let plan = std::process::Command::new(&config.terraform_binary)
+    shown_plan(config, state).map_or_else(
+        || "warning: plan summary unavailable (`terraform show -json` failed).".to_owned(),
+        |plan| PlanSummary::new(plan).describe(),
+    )
+}
+
+/// The slot's saved plan counted, `+adds ~changes -destroys -/+replaces`; none when Terraform can't show it.
+#[must_use]
+pub fn plan_counts(config: &Config, slot: &str) -> Option<String> {
+    let s = PlanSummary::new(shown_plan(config, &require_slot_state(config, slot).ok()?)?);
+    Some(format!("+{} ~{} -{} -/+{}", s.adds, s.changes, s.destroys, s.replaces))
+}
+
+/// `terraform show -json` of the slot's saved plan.
+fn shown_plan(config: &Config, state: &MyState) -> Option<ShownPlan> {
+    std::process::Command::new(&config.terraform_binary)
         .args([
             chdir(&state.source_root),
             "show".into(),
@@ -249,11 +264,7 @@ fn plan_summary(config: &Config, state: &MyState) -> String {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .and_then(|o| serde_json::from_slice::<ShownPlan>(&o.stdout).ok());
-    plan.map_or_else(
-        || "warning: plan summary unavailable (`terraform show -json` failed).".to_owned(),
-        |plan| PlanSummary::new(plan).describe(),
-    )
+        .and_then(|o| serde_json::from_slice::<ShownPlan>(&o.stdout).ok())
 }
 
 /// Warn about tfvars files that define no slot, and refuse slots that clash ([`slots::validate_unique`]).
@@ -887,7 +898,7 @@ pub struct DriftEntry {
     pub reason: Option<String>,
 }
 
-/// `tfp drift`: `terraform plan -detailed-exitcode` in every initialised, unprotected slot, one after the other.
+/// `tfp drift`: `terraform plan -detailed-exitcode` in every initialised slot, protected ones included, one after the other.
 /// No plan is saved, so a slot's saved plan is left as it is, and the active slot does not move.
 pub fn do_drift(config: &Config, ctx: &mut Ctx) -> Vec<DriftEntry> {
     let last = ctx.terraform.last_invocation.take();
@@ -906,7 +917,6 @@ fn drift_one(config: &Config, ctx: &mut Ctx, slot: &ResolvedSlot) -> DriftEntry 
         reason,
     };
     let state = match load_state(config, &slot.name) {
-        _ if slot.protected => Err(entry(DriftResult::Skipped, Some("protected".into()))),
         Ok(Some(state)) => Ok(state),
         Ok(None) => Err(entry(
             DriftResult::Skipped,
@@ -1486,6 +1496,8 @@ pub(crate) mod tests {
             Err("slot \"prod\" is protected and TFP_CONFIRM=\"dev\" does not name it. Refusing `tfp destroy`.".into())
         );
         assert_eq!(check("", &|ctx| ctx.confirm_env = Some("prod".into())).0, Ok(()));
+        assert_eq!(check("", &|ctx| ctx.confirm_env = Some("dev,prod".into())).0, Ok(()));
+        assert!(check("", &|ctx| ctx.confirm_env = Some("dev,pro".into())).0.is_err());
         assert_eq!(check("", &|ctx| ctx.terraform.dry_run = true), (Ok(()), String::new()));
         let mut s = Streams::default();
         assert_eq!(
@@ -1581,7 +1593,7 @@ pub(crate) mod tests {
         std::fs::write(c.tfplan_file("dev"), "saved").unwrap();
         std::fs::write(c.tfplan_meta("dev"), "meta").unwrap();
         p.tfvars("prod", r#"{"header":"terraform","project":"demo","protected":true}"#);
-        for slot in ["nodata", "secret", "zz"] {
+        for slot in ["nodata", "prod", "secret", "zz"] {
             p.tfvars(slot, r#"{"header":"terraform","project":"demo"}"#);
             do_use(&c, &mut Streams::default().ctx(&p.root), slot, &[]).unwrap();
         }
@@ -1606,7 +1618,7 @@ pub(crate) mod tests {
                 .starts_with("error: Slot \"nodata\" has lost its .terraform directory"),
             "{described:?}"
         );
-        assert_eq!(described[2], ("prod".into(), "skipped: protected".into()));
+        assert_eq!(described[2], ("prod".into(), "drift".into()));
         assert!(
             described[3].1.starts_with("error: ") && described[3].1.contains("vault://"),
             "{described:?}"
@@ -1619,7 +1631,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_to_string(c.tfplan_meta("dev")).unwrap(), "meta");
         assert_eq!(crate::state::read_active(&c).unwrap().as_deref(), Some("dev"));
         let calls = p.terraform_calls();
-        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls.len(), 2, "{calls:?}");
         assert!(calls[0].ends_with(" -detailed-exitcode -lock=false -input=false") && !calls[0].contains("-out="));
         assert!(c.last_invocation("dev").exists());
     }

@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-04
+
+### Added
+- `-s` takes several slots (`-s dev,qa`, or `-s` repeated), and
+  `--all-slots` takes every unprotected slot (`--include-protected` adds the
+  rest). The command runs in each in turn, carries on past failures (or
+  stops at the first with `--fail-fast`, or on Ctrl-C), and ends with a
+  summary on stderr. A misspelt slot in the list stops the run before it
+  starts.
+- `--project` and `--exclude` narrow `--all-slots` to a project's slots, or
+  leave slots out.
+- After `tfp plan` in several slots, the summary counts what each plan adds,
+  changes, destroys and replaces.
+
+### Changed
+- `TFP_CONFIRM` takes several protected slots, comma-separated, for a run
+  in several slots without a terminal.
+- `tfp drift` also checks protected slots. It is read-only, so there is
+  nothing to confirm.
+
 ## [0.4.0] - 2026-11-27
 
 ### Fixed

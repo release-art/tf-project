@@ -46,7 +46,8 @@ Type its name to run `tfp apply`:
 ```
 
 - `-y` and `--force` don't skip the question; `--dry-run` doesn't ask.
-- With no terminal (CI), set `TFP_CONFIRM=<slot>`. At a terminal it's
+- With no terminal (CI), set `TFP_CONFIRM=<slot>`, or several comma-separated
+  (`TFP_CONFIRM=prod,prod-eu`) for a run in several slots. At a terminal it's
   ignored, so one left in your shell doesn't unprotect anything.
 - Read-only commands and `tfp tf …` aren't guarded.
 - `tfp ls` and `tfp status` show which slots are protected.

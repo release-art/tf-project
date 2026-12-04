@@ -1,5 +1,7 @@
 # Commands
 
+Every command and flag. New to tfp? Start with [Concepts](concepts.md).
+
 ## Which slot a command uses
 
 Most commands act on the *active slot*. tfp takes the first of:
@@ -13,6 +15,14 @@ tfp use prod             # prod for every shell from now on
 TFP_SLOT=dev tfp plan    # dev in this shell only
 tfp -s staging plan      # staging for this one command
 ```
+
+### Several slots at once
+
+`-s dev,qa` runs the command in each listed slot in turn, and `--all-slots`
+in every unprotected one. `--include-protected`, `--project`, `--exclude` and
+`--fail-fast` adjust the selection and what happens on failure; a summary goes
+to stderr at the end. See
+[Working with several environments](guides/environments.md).
 
 ## Switching and inspecting slots
 
@@ -62,12 +72,12 @@ prints a summary:
 ```text
 SLOT  RESULT
 dev   clean
-prod  skipped: protected
+prod  clean
 qa    drift
 ```
 
-It saves no plan and doesn't change the active slot. Protected slots and
-slots never initialised are skipped. It exits 0 when all checked slots are
+It saves no plan and doesn't change the active slot. Protected slots are
+checked too; slots never initialised are skipped. It exits 0 when all checked slots are
 clean, 2 when any drifted, 1 when any failed. `--json` prints the summary as
 `{"slot", "result", "reason"}` objects, with Terraform's output on stderr.
 
@@ -77,7 +87,12 @@ clean, 2 when any drifted, 1 when any failed. `--json` prints the summary as
 | --- | --- |
 | `--dry-run` | Print the Terraform command lines and run nothing. Secret references are still resolved. |
 | `--verbose` | Print each Terraform command line before running it. |
-| `-s <slot>` | Use another slot for this command. Goes before the command name. |
+| `-s <slot>[,<slot>...]` | Use another slot, or run in several slots in turn; see [Working with several environments](guides/environments.md). Goes before the command name. |
+| `--all-slots` | Run in every unprotected slot in turn. Goes before the command name. |
+| `--include-protected` | With `--all-slots`, protected slots too. |
+| `--project <name>` | With `--all-slots`, only that project's slots. |
+| `--exclude <slot>` | With `--all-slots`, leave that slot out. |
+| `--fail-fast` | With several slots, stop at the first slot that fails. |
 | `--version` | Print the version. |
 
 `--dry-run` and `--verbose` can go anywhere before a `--`.

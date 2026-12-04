@@ -386,6 +386,11 @@ mod tests {
         }
     }
 
+    /// `path` as the config resolves an absolute one: as is, or on Windows on the project's drive.
+    fn rooted(c: &Config, path: &str) -> std::path::PathBuf {
+        c.project_root.join(path)
+    }
+
     #[test]
     fn explicit_values() {
         let c = load(
@@ -395,12 +400,7 @@ mod tests {
              [tf_project.programs]\nop = \"tools/op\"\naz = \"/opt/az/bin/az\"\naws = \"aws2\"\n",
         )
         .unwrap();
-        #[expect(
-            clippy::join_absolute_paths,
-            reason = "Windows gives `/abs/tmp` the project's drive, as join does"
-        )]
-        let abs_tmp = c.project_root.join("/abs/tmp");
-        assert_eq!(c.tmp_dir, abs_tmp);
+        assert_eq!(c.tmp_dir, rooted(&c, "/abs/tmp"));
         assert_eq!(c.plugin_cache_dir, Some(c.project_root.join("cache")));
         assert_eq!(
             c.terraform_binary,
@@ -408,8 +408,8 @@ mod tests {
         );
         assert_eq!(c.programs.op, c.project_root.join("tools/op").display().to_string());
         assert_eq!(
-            (c.programs.az.as_str(), c.programs.aws.as_str()),
-            ("/opt/az/bin/az", "aws2")
+            (c.programs.az.clone(), c.programs.aws.as_str()),
+            (rooted(&c, "/opt/az/bin/az").display().to_string(), "aws2")
         );
         assert_eq!(c.snapshot_retention, 0);
         assert_eq!(c.backend_config["a"], "b");

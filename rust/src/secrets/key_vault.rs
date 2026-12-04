@@ -432,7 +432,12 @@ pub(crate) mod tests {
             Some(format!("/opt/az/bin{PATH_SEP}/a:/b").into())
         );
         let inherited = az_search_path("/opt/az/bin/az", None).unwrap();
-        assert!(inherited.to_string_lossy().starts_with("/opt/az/bin:"), "{inherited:?}");
+        assert!(
+            inherited
+                .to_string_lossy()
+                .starts_with(&format!("/opt/az/bin{PATH_SEP}")),
+            "{inherited:?}"
+        );
     }
 
     #[test]

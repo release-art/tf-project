@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   summary on stderr.
 
 ### Changed
+- `TFP_CONFIRM` takes several protected slots, comma-separated, for a run
+  in several slots without a terminal.
 - `tfp drift` also checks protected slots. It is read-only, so there is
   nothing to confirm.
 

@@ -45,7 +45,8 @@ qa    exit 1
 ```
 
 The exit code is the first failing slot's code, or 0. Protected slots still
-ask for their name before a change, one by one. Commands that don't act on a
+ask for their name before a change, one by one; with no terminal,
+`TFP_CONFIRM=prod,prod-eu` allows several. Commands that don't act on a
 slot (`use`, `ls`, `rm`, `fmt`, `drift`, `self init`, `self config`,
 `self doctor`, `self banner`) refuse more than one slot.
 

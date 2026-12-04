@@ -80,7 +80,7 @@ pub struct Ctx<'a> {
     pub slot_flag: Option<String>,
     /// `TFP_SLOT`.
     pub slot_env: Option<String>,
-    /// `TFP_CONFIRM`: the protected slot a run with no terminal may change.
+    /// `TFP_CONFIRM`: the protected slots, comma-separated, a run with no terminal may change.
     pub confirm_env: Option<String>,
     /// Whether stdin is a terminal someone can type a confirmation at.
     pub interactive: bool,

@@ -116,7 +116,7 @@ fn resolve_active_slot(config: &Config, ctx: &Ctx) -> Result<ActiveState> {
 }
 
 /// Before `tfp <action>` changes a protected slot, have its name typed at the terminal; with no terminal,
-/// `TFP_CONFIRM` must name it. `-y` and `--force` stand in for neither. `--dry-run` changes nothing, so asks nothing.
+/// `TFP_CONFIRM` must name it (it takes several, comma-separated). `-y` and `--force` stand in for neither. `--dry-run` changes nothing, so asks nothing.
 ///
 /// # Errors
 /// The name typed, or `TFP_CONFIRM`, is not the slot's.
@@ -137,7 +137,7 @@ fn confirm_protected_with(
     }
     if !ctx.interactive {
         return match ctx.confirm_env.as_deref() {
-            Some(name) if name == slot => Ok(()),
+            Some(names) if names.split(',').any(|name| name == slot) => Ok(()),
             Some(name) => Err(Error::Msg(format!(
                 "slot {slot:?} is protected and TFP_CONFIRM={name:?} does not name it. Refusing `tfp {action}`."
             ))),
@@ -1485,6 +1485,8 @@ pub(crate) mod tests {
             Err("slot \"prod\" is protected and TFP_CONFIRM=\"dev\" does not name it. Refusing `tfp destroy`.".into())
         );
         assert_eq!(check("", &|ctx| ctx.confirm_env = Some("prod".into())).0, Ok(()));
+        assert_eq!(check("", &|ctx| ctx.confirm_env = Some("dev,prod".into())).0, Ok(()));
+        assert!(check("", &|ctx| ctx.confirm_env = Some("dev,pro".into())).0.is_err());
         assert_eq!(check("", &|ctx| ctx.terraform.dry_run = true), (Ok(()), String::new()));
         let mut s = Streams::default();
         assert_eq!(

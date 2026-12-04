@@ -18,14 +18,16 @@ tfp -s staging plan      # staging for this one command
 
 `-s` takes several slots, comma-separated or repeated, and `--all-slots` takes
 every slot except protected ones; add `--include-protected` for those too.
-The command then runs in each slot in turn, in the order given (by name for
-`--all-slots`). A slot listed twice runs once, and a slot no banner defines
-stops the run before any slot starts:
+`--project api` keeps only that project's slots and `--exclude qa` leaves a
+slot out (both comma-separated or repeated). The command then runs in each slot in turn, in the order given (by name for
+`--all-slots`). A slot listed twice runs once. A slot, project or excluded
+slot that doesn't exist stops the run before any slot starts:
 
 ```sh
 tfp -s dev,qa plan                       # dev, then qa
 tfp --all-slots plan                     # every unprotected slot
 tfp --all-slots --include-protected apply
+tfp --all-slots --project api --exclude api-sandbox plan
 ```
 
 Each slot's run starts with a `==== slot "dev" ====` line on stderr. A failure
@@ -37,11 +39,13 @@ in the slot it is in, and no further slot starts:
 tfp --fail-fast -s dev,qa,prod apply     # stop at the first slot that fails
 ```
 
-At the end a summary goes to stderr:
+At the end a summary goes to stderr. After `plan` it counts what each saved
+plan does, as Terraform marks it: `+` add, `~` change, `-` destroy, `-/+`
+replace.
 
 ```text
 SLOT  RESULT
-dev   ok
+dev   ok  +3 ~1 -0 -/+0
 qa    exit 1
 ```
 
@@ -117,6 +121,8 @@ clean, 2 when any drifted, 1 when any failed. `--json` prints the summary as
 | `-s <slot>[,<slot>...]` | Use another slot, or run in several slots in turn; see [above](#several-slots-at-once). Goes before the command name. |
 | `--all-slots` | Run in every unprotected slot in turn. Goes before the command name. |
 | `--include-protected` | With `--all-slots`, protected slots too. |
+| `--project <name>` | With `--all-slots`, only that project's slots. |
+| `--exclude <slot>` | With `--all-slots`, leave that slot out. |
 | `--fail-fast` | With several slots, stop at the first slot that fails. |
 | `--version` | Print the version. |
 

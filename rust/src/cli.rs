@@ -28,6 +28,12 @@ struct Cli {
     /// With `--all-slots`, run in protected slots too.
     #[arg(long, requires = "all_slots")]
     include_protected: bool,
+    /// With `--all-slots`, only the slots of this project (comma-separated or repeated).
+    #[arg(long, value_name = "PROJECT", value_delimiter = ',', requires = "all_slots")]
+    project: Vec<String>,
+    /// With `--all-slots`, leave out this slot (comma-separated or repeated).
+    #[arg(long, value_name = "SLOT", value_delimiter = ',', requires = "all_slots")]
+    exclude: Vec<String>,
     /// With several slots, stop at the first slot that fails; the rest are not run.
     #[arg(long)]
     fail_fast: bool,
@@ -390,6 +396,8 @@ pub fn run(args: Vec<String>, ctx: &mut Ctx) -> i32 {
     let many = if cli.all_slots {
         Some(Many::All {
             include_protected: cli.include_protected,
+            projects: cli.project,
+            exclude: cli.exclude,
         })
     } else if cli.slot.len() > 1 {
         Some(Many::Named(cli.slot))
@@ -418,14 +426,15 @@ pub fn run(args: Vec<String>, ctx: &mut Ctx) -> i32 {
                 ) =>
             {
                 with_config(ctx, |config, ctx| {
-                    Ok(each_slot(config, ctx, many, cli.fail_fast, |config, ctx| {
+                    let plan = matches!(c, Wrapped::Plan { .. });
+                    Ok(each_slot(config, ctx, many, cli.fail_fast, plan, |config, ctx| {
                         dispatch(config, ctx, c.clone())
                     }))
                 })
             }
             Cmd::Self_(SelfCmd::WithConfig(c)) if !matches!(c, SelfWithConfig::Doctor | SelfWithConfig::Banner(_)) => {
                 with_config(ctx, |config, ctx| {
-                    Ok(each_slot(config, ctx, many, cli.fail_fast, |config, ctx| {
+                    Ok(each_slot(config, ctx, many, cli.fail_fast, false, |config, ctx| {
                         self_command(config, ctx, c.clone())
                     }))
                 })
@@ -473,7 +482,50 @@ enum Many {
     All {
         /// `--include-protected`.
         include_protected: bool,
+        /// `--project`: only these projects' slots; all when empty.
+        projects: Vec<String>,
+        /// `--exclude`: not these slots.
+        exclude: Vec<String>,
     },
+}
+
+/// The slots `many` names, in run order. A name, project or excluded slot that doesn't exist is an error before
+/// anything runs, so a typo can't change a slot. A slot whose banner is gone still has its state.
+fn select(config: &Config, ctx: &Ctx, many: Many) -> Result<Vec<String>> {
+    match many {
+        Many::Named(mut names) => {
+            let mut seen = std::collections::BTreeSet::new();
+            names.retain(|n| seen.insert(n.clone()));
+            for name in &names {
+                if let Err(e) = slots::resolve_slot(name, config, &ctx.cwd)
+                    && !config.state_file(name).is_file()
+                {
+                    return Err(e);
+                }
+            }
+            Ok(names)
+        }
+        Many::All {
+            include_protected,
+            projects,
+            exclude,
+        } => {
+            let all = slots::list_slots(config);
+            for name in &exclude {
+                slots::assert_slot_exists(config, name)?;
+            }
+            if let Some(project) = projects.iter().find(|p| !all.iter().any(|s| &s.project == *p)) {
+                return Err(Error::Msg(format!("no slot has project {project:?}")));
+            }
+            Ok(all
+                .into_iter()
+                .filter(|s| include_protected || !s.protected)
+                .filter(|s| projects.is_empty() || projects.contains(&s.project))
+                .filter(|s| !exclude.contains(&s.name))
+                .map(|s| s.name)
+                .collect())
+        }
+    }
 }
 
 /// One slot's line in the summary after a run in several slots.
@@ -483,43 +535,34 @@ struct SlotRun {
     slot: String,
     /// The command's exit code there; none when `--fail-fast` or Ctrl-C stopped before it.
     code: Option<i32>,
+    /// After a plan, what it changes.
+    counts: Option<String>,
 }
 
 /// Run `f` in each slot of `many` in turn, carrying on past failures unless `fail_fast`, then print a summary to
-/// stderr. Ctrl-C stops it too. Exits with the first failure's code, or 0.
+/// stderr, with each saved plan's change counts when `counts`. Ctrl-C stops it too. Exits with the first failure's
+/// code, or 0.
 fn each_slot(
     config: &Config,
     ctx: &mut Ctx,
     many: Many,
     fail_fast: bool,
+    counts: bool,
     mut f: impl FnMut(&Config, &mut Ctx) -> Result<i32>,
 ) -> i32 {
-    let names: Vec<String> = match many {
-        Many::Named(mut names) => {
-            // A misspelt slot stops the run before any slot changes. A slot whose banner is gone still has its state.
-            let mut seen = std::collections::BTreeSet::new();
-            names.retain(|n| seen.insert(n.clone()));
-            for name in &names {
-                if let Err(e) = slots::resolve_slot(name, config, &ctx.cwd)
-                    && !config.state_file(name).is_file()
-                {
-                    say!(ctx.err, "{e}");
-                    return 1;
-                }
-            }
-            names
-        }
-        Many::All { include_protected } => slots::list_slots(config)
-            .into_iter()
-            .filter(|s| include_protected || !s.protected)
-            .map(|s| s.name)
-            .collect(),
+    let names = match select(config, ctx, many) {
+        Ok(names) => names,
+        Err(e) => return exit_code(ctx, Err(e)),
     };
     let mut runs = Vec::with_capacity(names.len());
     let mut failed = false;
     for slot in names {
         if failed && fail_fast || ctx.interrupted.load(std::sync::atomic::Ordering::Relaxed) {
-            runs.push(SlotRun { slot, code: None });
+            runs.push(SlotRun {
+                slot,
+                code: None,
+                counts: None,
+            });
             continue;
         }
         say!(ctx.err, "==== slot {slot:?} ====");
@@ -528,15 +571,23 @@ fn each_slot(
         let result = f(config, ctx);
         let code = exit_code(ctx, result);
         failed |= code != 0;
-        runs.push(SlotRun { slot, code: Some(code) });
+        let counts = (counts && code == 0 && !ctx.terraform.dry_run)
+            .then(|| commands::plan_counts(config, &slot))
+            .flatten();
+        runs.push(SlotRun {
+            slot,
+            code: Some(code),
+            counts,
+        });
     }
     let width = runs.iter().map(|r| r.slot.chars().count()).max().unwrap_or(0).max(4);
     say!(ctx.err, "{:<width$}  RESULT", "SLOT");
     for r in &runs {
-        let result = match r.code {
-            Some(0) => "ok".into(),
-            Some(code) => format!("exit {code}"),
-            None => "not run".into(),
+        let result = match (r.code, &r.counts) {
+            (Some(0), Some(counts)) => format!("ok  {counts}"),
+            (Some(0), None) => "ok".into(),
+            (Some(code), _) => format!("exit {code}"),
+            (None, _) => "not run".into(),
         };
         say!(ctx.err, "{:<width$}  {result}", r.slot);
     }
@@ -2197,15 +2248,53 @@ secret_sources:
     }
 
     #[test]
+    fn all_slots_filters_and_plan_counts() {
+        let show = r#"{"resource_changes":[{"address":"a.b","change":{"actions":["create"]}},
+            {"address":"a.c","change":{"actions":["delete","create"]}}]}"#;
+        let (p, c) = bound(&format!("[ \"$2\" = show ] && echo '{show}'\nexit 0"));
+        p.tfvars("qa", r#"{"header":"terraform","project":"demo"}"#);
+        p.tfvars("api", r#"{"header":"terraform","project":"api"}"#);
+        p.write("terraform/api/main.tf", "resource {}\n");
+        assert_eq!(tfp(&p, &["use", "qa"]).0, 0);
+        assert_eq!(tfp(&p, &["use", "api"]).0, 0);
+        // `--project` keeps a project's slots; a plan's summary line counts what it changes.
+        let (code, _, err) = tfp(&p, &["--all-slots", "--project", "api", "plan"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.ends_with("SLOT  RESULT\napi   ok  +1 ~0 -0 -/+1\n"), "{err}");
+        // `--exclude` leaves slots out. Other commands, and `--dry-run`, show no counts.
+        let (code, _, err) = tfp(&p, &["--all-slots", "--exclude", "dev", "status"]);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.ends_with("SLOT  RESULT\napi   ok\nqa    ok\n"), "{err}");
+        let (_, _, err) = tfp(&p, &["--dry-run", "--all-slots", "--project", "api", "plan"]);
+        assert!(err.ends_with("api   ok\n"), "{err}");
+        // A project or excluded slot that doesn't exist stops the run before it starts.
+        assert_eq!(
+            tfp(&p, &["--all-slots", "--project", "nope", "plan"]),
+            (1, String::new(), "no slot has project \"nope\"\n".into())
+        );
+        let (code, _, err) = tfp(&p, &["--all-slots", "--exclude", "qq", "plan"]);
+        assert!(code == 1 && err.starts_with("no tfvars defines slot \"qq\""), "{err}");
+        assert_eq!(tfp(&p, &["--project", "api", "plan"]).0, 2);
+        assert_eq!(crate::commands::plan_counts(&c, "ghost"), None);
+    }
+
+    #[test]
     fn ctrl_c_stops_a_run_in_several_slots() {
         let (p, c) = bound("");
         p.tfvars("qa", r#"{"header":"terraform","project":"demo"}"#);
         let mut s = Streams::default();
         let mut ctx = s.ctx(&p.root);
-        let code = each_slot(&c, &mut ctx, Many::Named(strings(&["dev", "qa"])), false, |_, ctx| {
-            ctx.interrupted.store(true, std::sync::atomic::Ordering::Relaxed);
-            Err(crate::Error::Exit(1))
-        });
+        let code = each_slot(
+            &c,
+            &mut ctx,
+            Many::Named(strings(&["dev", "qa"])),
+            false,
+            false,
+            |_, ctx| {
+                ctx.interrupted.store(true, std::sync::atomic::Ordering::Relaxed);
+                Err(crate::Error::Exit(1))
+            },
+        );
         assert_eq!(code, 1);
         assert!(s.err().ends_with("dev   exit 1\nqa    not run\n"), "{}", s.err());
     }

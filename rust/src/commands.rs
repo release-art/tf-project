@@ -238,7 +238,22 @@ impl PlanSummary {
 /// What the slot's saved plan does, from `terraform show -json`; a warning instead when that fails, since the summary
 /// must never be what stops an apply.
 fn plan_summary(config: &Config, state: &MyState) -> String {
-    let plan = std::process::Command::new(&config.terraform_binary)
+    shown_plan(config, state).map_or_else(
+        || "warning: plan summary unavailable (`terraform show -json` failed).".to_owned(),
+        |plan| PlanSummary::new(plan).describe(),
+    )
+}
+
+/// The slot's saved plan counted, `+adds ~changes -destroys -/+replaces`; none when Terraform can't show it.
+#[must_use]
+pub fn plan_counts(config: &Config, slot: &str) -> Option<String> {
+    let s = PlanSummary::new(shown_plan(config, &require_slot_state(config, slot).ok()?)?);
+    Some(format!("+{} ~{} -{} -/+{}", s.adds, s.changes, s.destroys, s.replaces))
+}
+
+/// `terraform show -json` of the slot's saved plan.
+fn shown_plan(config: &Config, state: &MyState) -> Option<ShownPlan> {
+    std::process::Command::new(&config.terraform_binary)
         .args([
             chdir(&state.source_root),
             "show".into(),
@@ -249,11 +264,7 @@ fn plan_summary(config: &Config, state: &MyState) -> String {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .and_then(|o| serde_json::from_slice::<ShownPlan>(&o.stdout).ok());
-    plan.map_or_else(
-        || "warning: plan summary unavailable (`terraform show -json` failed).".to_owned(),
-        |plan| PlanSummary::new(plan).describe(),
-    )
+        .and_then(|o| serde_json::from_slice::<ShownPlan>(&o.stdout).ok())
 }
 
 /// Warn about tfvars files that define no slot, and refuse slots that clash ([`slots::validate_unique`]).

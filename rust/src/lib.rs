@@ -92,6 +92,8 @@ pub struct Ctx<'a> {
     pub temp_dir: PathBuf,
     /// The HTTP client for cloud SDKs (Azure Key Vault); the SDK's own when none.
     pub http: Option<std::sync::Arc<dyn azure_core::http::HttpClient>>,
+    /// Set by Ctrl-C: a run in several slots starts no more of them.
+    pub interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Ctx<'_> {
@@ -224,6 +226,7 @@ pub(crate) mod testing {
                 search_path: None,
                 temp_dir: std::env::temp_dir(),
                 http: None,
+                interrupted: std::sync::Arc::default(),
             }
         }
 

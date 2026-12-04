@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-s` takes several slots (`-s dev,qa`, or `-s` repeated), and
   `--all-slots` takes every unprotected slot (`--include-protected` adds the
   rest). The command runs in each in turn, carries on past failures (or
-  stops at the first with `--fail-fast`), and ends with a summary on stderr.
+  stops at the first with `--fail-fast`, or on Ctrl-C), and ends with a
+  summary on stderr.
 
 ### Changed
 - `tfp drift` also checks protected slots. It is read-only, so there is

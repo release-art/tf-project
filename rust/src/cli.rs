@@ -348,8 +348,11 @@ enum LockCmd {
 
 /// Both programs' `main`: run the process's command line and exit with its code.
 pub fn main() -> ExitCode {
-    // Ctrl-C reaches Terraform through the terminal; tfp keeps waiting for it to stop cleanly.
-    let _ = ctrlc::set_handler(|| {});
+    // Ctrl-C reaches Terraform through the terminal; tfp keeps waiting for it to stop cleanly, then starts no more
+    // slots.
+    let interrupted = std::sync::Arc::<std::sync::atomic::AtomicBool>::default();
+    let flag = std::sync::Arc::clone(&interrupted);
+    let _ = ctrlc::set_handler(move || flag.store(true, std::sync::atomic::Ordering::Relaxed));
     let args = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
     let (mut out, mut err, mut input) = (std::io::stdout(), std::io::stderr(), std::io::stdin().lock());
     let mut ctx = Ctx {
@@ -365,6 +368,7 @@ pub fn main() -> ExitCode {
         search_path: None,
         temp_dir: std::env::temp_dir(),
         http: None,
+        interrupted,
     };
     ExitCode::from(u8::try_from(run(args, &mut ctx).rem_euclid(256)).unwrap_or(1))
 }
@@ -477,12 +481,12 @@ enum Many {
 struct SlotRun {
     /// The slot.
     slot: String,
-    /// The command's exit code there; none when `--fail-fast` stopped before it.
+    /// The command's exit code there; none when `--fail-fast` or Ctrl-C stopped before it.
     code: Option<i32>,
 }
 
 /// Run `f` in each slot of `many` in turn, carrying on past failures unless `fail_fast`, then print a summary to
-/// stderr. Exits with the first failure's code, or 0.
+/// stderr. Ctrl-C stops it too. Exits with the first failure's code, or 0.
 fn each_slot(
     config: &Config,
     ctx: &mut Ctx,
@@ -501,7 +505,7 @@ fn each_slot(
     let mut runs = Vec::with_capacity(names.len());
     let mut failed = false;
     for slot in names {
-        if failed && fail_fast {
+        if failed && fail_fast || ctx.interrupted.load(std::sync::atomic::Ordering::Relaxed) {
             runs.push(SlotRun { slot, code: None });
             continue;
         }
@@ -989,7 +993,7 @@ fn lock(config: &Config, ctx: &mut Ctx, command: LockCmd) -> Result<i32> {
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::{GlobalFlags, normalize, run, strip_global_flags};
+    use super::{GlobalFlags, Many, each_slot, normalize, run, strip_global_flags};
     use crate::commands::tests::{DEMO, bound};
     use crate::testing::{Project, Streams};
 
@@ -2171,6 +2175,19 @@ secret_sources:
         }
         assert_eq!(tfp(&p, &["--include-protected", "plan"]).0, 2);
         assert_eq!(tfp(&p, &["-s", "dev", "--all-slots", "plan"]).0, 2);
+    }
+
+    #[test]
+    fn ctrl_c_stops_a_run_in_several_slots() {
+        let (p, c) = bound("");
+        let mut s = Streams::default();
+        let mut ctx = s.ctx(&p.root);
+        let code = each_slot(&c, &mut ctx, Many::Named(strings(&["dev", "qa"])), false, |_, ctx| {
+            ctx.interrupted.store(true, std::sync::atomic::Ordering::Relaxed);
+            Err(crate::Error::Exit(1))
+        });
+        assert_eq!(code, 1);
+        assert!(s.err().ends_with("dev   exit 1\nqa    not run\n"), "{}", s.err());
     }
 
     #[test]

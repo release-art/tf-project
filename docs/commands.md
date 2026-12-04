@@ -29,7 +29,8 @@ tfp --all-slots --include-protected apply
 
 Each slot's run starts with a `==== slot "dev" ====` line on stderr. A failure
 in one slot doesn't stop the rest unless you pass `--fail-fast`, which leaves
-the remaining slots `not run`:
+the remaining slots `not run`. Ctrl-C does the same: Terraform stops cleanly
+in the slot it is in, and no further slot starts:
 
 ```sh
 tfp --fail-fast -s dev,qa,prod apply     # stop at the first slot that fails

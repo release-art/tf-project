@@ -253,6 +253,8 @@ pub fn schemes(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+// The fakes are shell scripts, so their tests and helpers are unix-only; Windows runs the rest.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_mut))]
 mod tests {
     use pretty_assertions::assert_eq;
 
@@ -283,6 +285,7 @@ mod tests {
         assert_eq!(schemes(text), ["git+ssh", "op", "op", "vault"]);
     }
 
+    #[cfg(unix)]
     /// A project with a fake `op` in `bin/`: each `{{ op://v/i/f }}` becomes `secret(v/i/f)`; `v/multi/x` a value
     /// with a newline and quotes; any `fail` in the template exits 1; any `garble` writes junk.
     fn with_fake_op(extra: &str) -> Project {
@@ -317,6 +320,7 @@ mod tests {
         (result.map_err(|e| e.to_string()), s.err())
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolves_op_references_in_one_call() {
         let p = with_fake_op("");
@@ -332,6 +336,7 @@ mod tests {
         assert!(calls.starts_with("inject --in-file "), "{calls}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn names_with_spaces_are_references() {
         let p = with_fake_op("");
@@ -357,6 +362,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn references_inside_multi_line_strings_are_resolved() {
         let p = with_fake_op("");
@@ -370,6 +376,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn mixed_sources_in_one_file_with_banner_settings() {
         let p = with_fake_op("");
@@ -402,6 +409,7 @@ mod tests {
         assert!(materialize(&p.config(), &mut ctx, &src).is_ok());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_file_without_references_is_used_as_is() {
         let p = with_fake_op("");
@@ -409,6 +417,7 @@ mod tests {
         assert!(!p.path("bin/op.log").exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn decrypted_copies_are_shredded() {
         let p = with_fake_op("");
@@ -424,6 +433,7 @@ mod tests {
         assert!(!copy.exists() && !dir.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn failures() {
         let p = with_fake_op("");
@@ -459,6 +469,7 @@ mod tests {
         assert!(materialize(&p.config(), &mut ctx, &p.path("missing.tfvars")).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_configured_op_path_is_used() {
         // The fake `op` is in the project's bin/, not on PATH: only the configured path finds it.

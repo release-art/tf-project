@@ -130,6 +130,7 @@ mod tests {
         args.iter().map(|s| (*s).to_owned()).collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn runs_records_and_reports_exit_codes() {
         let p = Project::new("");
@@ -158,6 +159,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_signal_reads_as_128_plus_it() {
         let p = Project::new("");

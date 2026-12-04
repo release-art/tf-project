@@ -35,7 +35,7 @@ would hurt:
 
 Then every command that changes the slot asks you to type its name first:
 `apply`, `refresh`, `destroy`, `import`, `state mv | rm | push |
-replace-provider` and `self snapshot restore`. `tfp apply` also says what the
+replace-provider`, `self snapshot restore` and `self lock break`. `tfp apply` also says what the
 plan does:
 
 ```text

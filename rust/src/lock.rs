@@ -272,6 +272,8 @@ impl LockProvider {
 }
 
 #[cfg(test)]
+// The fakes are shell scripts, so their tests and helpers are unix-only; Windows runs the rest.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_mut))]
 mod tests {
     use base64::Engine;
     use pretty_assertions::assert_eq;
@@ -293,6 +295,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     /// A fake CLI that logs its arguments to `cli.log`, prints `stdout` and exits with `code`.
     fn fake(p: &Project, provider: &mut LockProvider, stdout: &str, code: i32) {
         use std::os::unix::fs::PermissionsExt;
@@ -322,6 +325,7 @@ mod tests {
         ("resource_group_name", "rg"),
     ];
 
+    #[cfg(unix)]
     #[test]
     fn azure_lease_and_metadata() {
         let p = Project::new("");
@@ -365,6 +369,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn s3_item() {
         let p = Project::new("");
@@ -415,6 +420,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn cli_failures() {
         let p = Project::new("");

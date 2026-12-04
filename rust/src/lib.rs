@@ -125,6 +125,8 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
+// The fakes are shell scripts, so their tests and helpers are unix-only; Windows runs the rest.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_mut))]
 pub(crate) mod testing {
     //! A scratch project and a [`Ctx`] over buffers, for the tests of every module.
 
@@ -174,6 +176,7 @@ pub(crate) mod testing {
             Config::discover(&self.root).unwrap()
         }
 
+        #[cfg(unix)]
         /// A fake terraform: a script that logs its arguments to `terraform.log`, then runs `body`.
         pub(crate) fn fake_terraform(&self, body: &str) -> PathBuf {
             use std::os::unix::fs::PermissionsExt;

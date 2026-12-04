@@ -692,6 +692,9 @@ pub enum BreakResult {
 pub fn do_self_lock_break(config: &Config, ctx: &mut Ctx, blunt: bool) -> Result<BreakResult> {
     let state = require_slot_state(config, &require_active(config, ctx)?.name)?;
     let provider = provider(config, &state, ctx)?;
+    // Breaking a lock under a running apply can corrupt state: protected slots need their name typed, as for restore.
+    let protected = slots::resolve_slot(&state.slot, config, &ctx.cwd).is_ok_and(|s| s.protected);
+    confirm_protected(ctx, &state.slot, protected, "self lock break")?;
     // If the status itself fails (say, a CLI auth blip), the user still asked for the lock to go: break it.
     if !blunt && let Ok(status) = provider.status() {
         let Some(id) = status.info.id else {

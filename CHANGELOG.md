@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-04
+
+### Fixed
+- `tfp plan` fingerprints the tfvars and Terraform files before running
+  Terraform, not after. An edit made while the plan ran used to be recorded as
+  planned, so `tfp apply` accepted a plan made from the older code.
+- `tfp self lock break` on a protected slot asks for the slot's name (or
+  `TFP_CONFIRM`), like the other commands that change it; `-y` doesn't skip it.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

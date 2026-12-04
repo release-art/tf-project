@@ -360,9 +360,9 @@ fn plan_inputs_sha256(terraform_dir: &Path, decrypted: &[u8]) -> Result<String> 
     Ok(hex(&h.finalize()))
 }
 
-fn write_tfplan_meta(config: &Config, state: &MyState, resolved: &ResolvedSlot, decrypted: &[u8]) -> Result<()> {
+fn write_tfplan_meta(config: &Config, state: &MyState, resolved: &ResolvedSlot, inputs_sha256: String) -> Result<()> {
     let meta = TfplanMeta {
-        inputs_sha256: plan_inputs_sha256(&config.terraform_dir, decrypted)?,
+        inputs_sha256,
         project: resolved.project.clone(),
         state_key: resolved.backend_config.get("key").cloned(),
         backend_config: resolved.backend_config.clone(),
@@ -737,13 +737,15 @@ pub fn do_plan(config: &Config, ctx: &mut Ctx, flags: &Flags) -> Result<()> {
     let ActiveState { resolved, state, .. } = resolve_active_slot(config, ctx)?;
     check_data_dir(config, &state.slot)?;
     let decrypted = materialize(config, ctx, &state.tfvars)?;
+    // Hashed before Terraform reads the sources: an edit made while the plan runs must stale it, not be blessed.
+    let inputs_sha256 = plan_inputs_sha256(&config.terraform_dir, decrypted.contents())?;
     let var_file = decrypted.path().display().to_string();
     terraform::run(
         ctx,
         &build_plan_argv(config, &state, &var_file, flags),
         &env_for_slot(config, &state),
     )?;
-    write_tfplan_meta(config, &state, &resolved, decrypted.contents())
+    write_tfplan_meta(config, &state, &resolved, inputs_sha256)
 }
 
 /// `tfp apply`: apply the saved plan, refusing one made from other inputs unless `force`; the plan is spent after.
@@ -1051,6 +1053,8 @@ pub fn slot_listing(config: &Config, ctx: &Ctx) -> Result<Vec<SlotListing>> {
 }
 
 #[cfg(test)]
+// The fakes are shell scripts, so their tests and helpers are unix-only; Windows runs the rest.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_mut))]
 pub(crate) mod tests {
     use pretty_assertions::assert_eq;
 
@@ -1059,6 +1063,7 @@ pub(crate) mod tests {
 
     pub(crate) const DEMO: &str = r#"{"header":"terraform","project":"demo","state_key":"/demo/dev.tfstate"}"#;
 
+    #[cfg(unix)]
     /// A project with slot `dev` bound and active, and a fake terraform that runs `body`.
     pub(crate) fn bound(body: &str) -> (Project, Config) {
         let p = Project::new("");
@@ -1090,6 +1095,7 @@ pub(crate) mod tests {
         assert!(all.contains(&host) && all.ends_with(&strings(&["windows_amd64"])));
     }
 
+    #[cfg(unix)]
     #[test]
     fn use_makes_tmp_dir_private() {
         use std::os::unix::fs::PermissionsExt;
@@ -1098,6 +1104,7 @@ pub(crate) mod tests {
         assert_eq!(mode & 0o777, 0o700);
     }
 
+    #[cfg(unix)]
     #[test]
     fn use_inits_once_then_switches_warm() {
         let p = Project::new("");
@@ -1145,6 +1152,7 @@ pub(crate) mod tests {
         assert!(s.out().contains("missing backend.hash"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn init_reinits_without_moving_the_active_slot() {
         let (p, c) = bound("");
@@ -1160,6 +1168,7 @@ pub(crate) mod tests {
         assert!(s.out().contains("explicit re-init"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn failed_init_cleans_up_only_a_first_init() {
         let (p, c) = bound("[ \"$2\" = init ] && [ -f \"$(dirname \"$0\")/fail\" ] && exit 1\nexit 0");
@@ -1192,6 +1201,7 @@ pub(crate) mod tests {
         assert!(matches!(do_init(&c, &mut s.ctx(&p.root), &[]), Err(Error::Msg(m)) if m.starts_with("No active slot")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn plan_then_apply() {
         let (p, c) = bound("");
@@ -1222,6 +1232,7 @@ pub(crate) mod tests {
         assert!(!c.tfplan_meta("dev").exists() && !Path::new(&plan).exists());
     }
 
+    #[cfg(unix)]
     fn planned() -> (Project, Config) {
         let (p, c) = bound("");
         do_plan(&c, &mut Streams::default().ctx(&p.root), &Flags::default()).unwrap();
@@ -1235,6 +1246,7 @@ pub(crate) mod tests {
             .to_string()
     }
 
+    #[cfg(unix)]
     #[test]
     fn apply_refuses_stale_plans() {
         let (p, c) = planned();
@@ -1281,6 +1293,20 @@ pub(crate) mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_during_the_plan_stales_it() {
+        let (p, c) = bound("");
+        let main_tf = p.path("terraform/demo/main.tf");
+        p.fake_terraform(&format!(
+            "[ \"$2\" = plan ] && echo edited >> '{}'\nexit 0",
+            main_tf.display()
+        ));
+        do_plan(&c, &mut Streams::default().ctx(&p.root), &Flags::default()).unwrap();
+        std::fs::write(c.tfplan_file("dev"), "").unwrap();
+        assert!(apply_error(&p, &c, false).starts_with("The saved plan for slot \"dev\" is out of date"));
+    }
+
     /// Make the saved plan's input hash match the tfvars as they are now.
     fn resync_meta(p: &Project, c: &Config) {
         let mut meta = TfplanMeta::load_file(&c.tfplan_meta("dev")).unwrap();
@@ -1289,6 +1315,7 @@ pub(crate) mod tests {
         meta.dump_file(&c.tfplan_meta("dev")).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn apply_without_a_banner_warns_and_skips_the_drift_check() {
         let (p, c) = planned();
@@ -1299,6 +1326,7 @@ pub(crate) mod tests {
         assert!(s.err().starts_with("warning: slot \"dev\" has lost its tfvars banner"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn apply_preflight() {
         let (p, c) = bound("");
@@ -1315,6 +1343,7 @@ pub(crate) mod tests {
         assert!(apply_error(&p, &c, false).contains("has lost its .terraform directory"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn refresh_destroy_output_fmt_import_state_tf() {
         let (p, c) = bound("[ \"$2 $3\" = \"state pull\" ] && echo '{}'\nexit 0");
@@ -1356,6 +1385,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_dir(c.snapshots_dir("dev")).unwrap().count(), 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn tf_without_an_active_slot_runs_bare() {
         let p = Project::new("");
@@ -1388,6 +1418,7 @@ pub(crate) mod tests {
         assert!(err.to_string().starts_with("Neither "));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_slot_whose_banner_breaks_is_an_error_not_a_fallback() {
         let (p, c) = bound("");
@@ -1409,6 +1440,7 @@ pub(crate) mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn rm() {
         let (p, c) = bound("");
@@ -1427,6 +1459,7 @@ pub(crate) mod tests {
         assert_eq!(do_rm(&c, &ctx, "dev", true).unwrap(), c.slot_dir("dev"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn status_and_listing() {
         let (p, c) = bound("");
@@ -1509,6 +1542,7 @@ pub(crate) mod tests {
     const PROTECTED: &str =
         r#"{"header":"terraform","project":"demo","state_key":"/demo/dev.tfstate","protected":true}"#;
 
+    #[cfg(unix)]
     #[test]
     fn protected_slots_refuse_every_mutating_command() {
         let (p, c) = bound("[ \"$2 $3\" = \"state pull\" ] && echo '{}'\nexit 0");
@@ -1540,6 +1574,7 @@ pub(crate) mod tests {
         assert!(p.terraform_calls().last().unwrap().contains(" apply -var-file="));
     }
 
+    #[cfg(unix)]
     /// `tfp apply --force` on a protected slot, typing its name, where `terraform show` runs `show`: what was asked.
     fn protected_apply_prompt(show: &str) -> String {
         let (p, c) = bound(&format!("[ \"$2\" = show ] && {{ {show}; }}\nexit 0"));
@@ -1557,6 +1592,7 @@ pub(crate) mod tests {
         s.err()
     }
 
+    #[cfg(unix)]
     #[test]
     fn protected_apply_shows_what_the_plan_removes() {
         let show = r#"{"format_version":"1.2","resource_changes":[
@@ -1587,6 +1623,7 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn drift_skips_and_errors_and_leaves_saved_plans_alone() {
         let (p, c) = bound("[ \"$2\" = plan ] && exit 2\nexit 0");
@@ -1636,6 +1673,7 @@ pub(crate) mod tests {
         assert!(c.last_invocation("dev").exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn status_and_listing_show_protection() {
         let (p, c) = bound("");
@@ -1647,6 +1685,7 @@ pub(crate) mod tests {
         assert!(slot_listing(&c, &ctx).unwrap()[0].protected);
     }
 
+    #[cfg(unix)]
     #[test]
     fn trace_builders() {
         let (_p, c) = bound("");

@@ -1054,11 +1054,15 @@ fn lock(config: &Config, ctx: &mut Ctx, command: LockCmd) -> Result<i32> {
 }
 
 #[cfg(test)]
+// The fakes are shell scripts, so their tests and helpers are unix-only; Windows runs the rest.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_mut))]
 mod tests {
     use pretty_assertions::assert_eq;
 
     use super::{GlobalFlags, Many, each_slot, normalize, run, strip_global_flags};
-    use crate::commands::tests::{DEMO, bound};
+    use crate::commands::tests::DEMO;
+    #[cfg(unix)]
+    use crate::commands::tests::bound;
     use crate::testing::{Project, Streams};
 
     fn strings(items: &[&str]) -> Vec<String> {
@@ -1142,6 +1146,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn use_status_ls_last_rm() {
         let (p, _c) = bound("");
@@ -1199,6 +1204,7 @@ mod tests {
         assert!(code == 1 && err.starts_with("No active slot."));
     }
 
+    #[cfg(unix)]
     #[test]
     fn wrapped_commands_reach_terraform() {
         let (p, _c) = bound("[ \"$2 $3\" = \"state pull\" ] && echo '{}'\nexit 0");
@@ -1237,12 +1243,14 @@ mod tests {
         assert!(code == 1 && err.contains("has no saved plan"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn terraform_exit_codes_pass_through() {
         let (p, _c) = bound("[ \"$2\" = validate ] && exit 3\nexit 0");
         assert_eq!(tfp(&p, &["tf", "validate"]), (3, String::new(), String::new()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn self_commands() {
         let (p, _c) = bound("[ \"$2 $3\" = \"state pull\" ] && echo '{\"v\":1}'\nexit 0");
@@ -1313,6 +1321,7 @@ secret_sources:
         assert!(code == 1 && err.starts_with("Slot \"dev\" isn't initialised"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn protected_slots_show_and_guard() {
         let (p, _c) = bound("[ \"$2 $3\" = \"state pull\" ] && echo '{}'\nexit 0");
@@ -1375,6 +1384,7 @@ secret_sources:
         assert!(code == 1 && err.starts_with("config error: No tf_project config found"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn snapshots_list_and_restore_when_empty() {
         let (p, _c) = bound("");
@@ -1448,6 +1458,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_corrupt_state_file_fails_cleanly() {
         let (p, c) = bound("");
@@ -1463,6 +1474,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_missing_data_dir_needs_tfp_use() {
         let (p, c) = bound("");
@@ -1484,6 +1496,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failing_op_stops_the_command() {
         let p = Project::new("[tf_project.programs]\nop = \"bin/op\"");
@@ -1507,6 +1520,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failing_terraform_stops_the_command() {
         let (p, c) = bound("[ \"$2\" = init ] || [ \"$2\" = providers ] || exit 1\nexit 0");
@@ -1531,6 +1545,7 @@ secret_sources:
         assert_eq!(tfp(&quiet, &["fmt"]).0, 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn state_pull_failures_explain_themselves() {
         let (p, _c) = bound("[ \"$3\" = pull ] && { echo denied >&2; exit 1; }\nexit 0");
@@ -1544,6 +1559,7 @@ secret_sources:
         assert!(fails(&p, &["self", "snapshot", "create"]).contains("bin/terraform: "));
     }
 
+    #[cfg(unix)]
     #[test]
     fn last_and_status_details() {
         let (p, c) = bound("");
@@ -1566,10 +1582,12 @@ secret_sources:
         assert!(out.contains("env keys    = A, B\nplan        = ready\n"), "{out}");
     }
 
+    #[cfg(unix)]
     fn chmod(path: &std::path::Path, mode: u32) {
         std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn plan_and_apply_hash_failures() {
         let (p, c) = bound("");
@@ -1614,6 +1632,7 @@ secret_sources:
         assert_eq!(ignored(&p), Some(true));
     }
 
+    #[cfg(unix)]
     #[test]
     fn doctor_checks_each_secret_scheme_in_use() {
         let p = Project::new("");
@@ -1670,6 +1689,7 @@ secret_sources:
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn use_failures_on_disk() {
         let (p, c) = bound("");
@@ -1690,6 +1710,7 @@ secret_sources:
         assert!(fails(&p, &["use", "qa"]).contains("slots"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn plugin_cache_dir_disabled_or_broken() {
         for (setting, ok) in [("\"\"", true), ("\"tf_project.toml/cache\"", false)] {
@@ -1700,6 +1721,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn rm_and_refresh_failures() {
         let (p, c) = bound("");
@@ -1712,6 +1734,7 @@ secret_sources:
         assert!(fails(&p, &["refresh"]).starts_with("Another tfp apply, refresh or destroy is already running"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn self_init_into_pyproject() {
         for (existing, expected) in [
@@ -1753,6 +1776,7 @@ secret_sources:
         chmod(dir.path(), 0o755);
     }
 
+    #[cfg(unix)]
     #[test]
     fn self_init_cannot_read_or_write_pyproject() {
         let dir = tempfile::tempdir().unwrap();
@@ -1767,6 +1791,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn self_state_clear_failure() {
         let (p, c) = bound("");
@@ -1807,6 +1832,7 @@ secret_sources:
         assert!(fails(&p, &["self", "banner", "check", "tfvars/none.tfvars"]).contains("none.tfvars"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn tfvars_without_a_slot_and_shared_states_are_reported() {
         let (p, _c) = bound("");
@@ -1855,6 +1881,7 @@ secret_sources:
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn trace_every_command() {
         let (p, _c) = bound("");
@@ -1878,6 +1905,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn snapshot_lifecycle() {
         let (p, c) = bound("[ \"$3\" = pull ] && echo '{}'\nexit 0");
@@ -1940,6 +1968,7 @@ secret_sources:
         assert_eq!(tfp(&p, &["self", "snapshot", "list"]).1.lines().count(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn snapshot_write_failures() {
         let (p, c) = bound("[ \"$3\" = pull ] && echo '{}'\nexit 0");
@@ -1955,6 +1984,7 @@ secret_sources:
         assert!(fails(&p, &["self", "snapshot", "create"]).contains("snapshots"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn lock_break_without_backend_metadata() {
         let p = Project::new("");
@@ -1966,6 +1996,7 @@ secret_sources:
         assert!(fails(&p, &["self", "lock", "break", "-y"]).starts_with("Azure backend metadata missing"));
     }
 
+    #[cfg(unix)]
     /// A project whose slot `dev` has the backend `backend` and the environment `env`, with fake `az` and `aws`
     /// in `bin/` printing `cloud_out`.
     fn cloud(backend: &str, env: &str, cloud_out: &str) -> Project {
@@ -2007,6 +2038,7 @@ secret_sources:
     const AZURE: &str = r#"{"storage_account_name":"acct","container_name":"c","key":"k"}"#;
     const AZURE_LOCKED: &str = r#"{"properties":{"lease":{"status":"locked","state":"leased"}},"metadata":{"terraformlockid":"eyJJRCI6ImFiYyIsIldobyI6Im1lIn0="}}"#;
 
+    #[cfg(unix)]
     #[test]
     fn azure_lock_status_and_polite_break() {
         let p = cloud(AZURE, "{}", AZURE_LOCKED);
@@ -2028,6 +2060,7 @@ secret_sources:
         assert!(p.terraform_calls().last().unwrap().ends_with("force-unlock -force abc"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn azure_lock_breaks_the_lease_when_terraform_cannot() {
         let p = cloud(AZURE, r#"{"UNLOCK_CODE":"1"}"#, AZURE_LOCKED);
@@ -2046,6 +2079,27 @@ secret_sources:
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn lock_break_on_a_protected_slot_needs_its_name() {
+        let p = cloud(AZURE, "{}", AZURE_LOCKED);
+        p.tfvars(
+            "dev",
+            &format!(r#"{{"header":"terraform","project":"demo","backend_config":{AZURE},"protected":true}}"#),
+        );
+        let (code, _, err) = tfp_cloud(&p, &["self", "lock", "break", "-y", "--blunt"], "");
+        assert!(
+            code == 1 && err.contains("slot \"dev\" is protected") && err.contains("self lock break"),
+            "{err}"
+        );
+        assert!(
+            !std::fs::read_to_string(p.path("bin/az.log"))
+                .unwrap_or_default()
+                .contains("lease break")
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn s3_lock_with_nothing_to_break() {
         let p = cloud(r#"{"dynamodb_table":"t","bucket":"b","key":"k"}"#, "{}", "{}");
@@ -2064,6 +2118,7 @@ secret_sources:
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn lock_on_an_unsupported_backend() {
         let p = cloud("{}", "{}", "{}");
@@ -2076,6 +2131,7 @@ secret_sources:
         }
     }
 
+    #[cfg(unix)]
     /// Slot `dev` bound with `env` in its banner, a plan saved, and a fake `az` running `az_body`.
     fn azure(env: &str, az_body: &str) -> Project {
         let (p, _c) = bound("[ \"$2 $3\" = \"state pull\" ] && echo '{}'\nexit 0");
@@ -2092,6 +2148,7 @@ secret_sources:
     const ACCOUNT: &str =
         r#"echo '{"id":"sub-1","name":"Default","tenantId":"t-1","user":{"name":"me@x","type":"user"}}'"#;
 
+    #[cfg(unix)]
     #[test]
     fn azure_identity_is_checked_before_changes() {
         let p = azure(r#"{"ARM_TENANT_ID":"t-2"}"#, ACCOUNT);
@@ -2127,6 +2184,7 @@ secret_sources:
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn azure_identity_warns_without_a_subscription() {
         let p = azure(r#"{"ARM_TENANT_ID":"t-1"}"#, ACCOUNT);
@@ -2145,6 +2203,7 @@ secret_sources:
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn azure_identity_that_matches_is_quiet() {
         let p = azure(r#"{"ARM_TENANT_ID":"t-1","ARM_SUBSCRIPTION_ID":"s"}"#, ACCOUNT);
@@ -2159,6 +2218,7 @@ secret_sources:
         assert_eq!(tfp(&p, &["destroy"]).0, 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn azure_identity_when_az_is_missing_or_signed_out() {
         // Signed out, or printing something else.
@@ -2188,6 +2248,7 @@ secret_sources:
         assert!(!az.ok && az.detail.starts_with("`az` not found"), "{}", az.detail);
     }
 
+    #[cfg(unix)]
     #[test]
     fn several_slots_run_one_after_the_other() {
         let (p, c) = bound("[ \"$2\" = plan ] && case \"$TF_DATA_DIR\" in */qa/*) exit 3;; esac\nexit 0");
@@ -2247,6 +2308,7 @@ secret_sources:
         assert_eq!(tfp(&p, &["-s", "dev", "--all-slots", "plan"]).0, 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn all_slots_filters_and_plan_counts() {
         let show = r#"{"resource_changes":[{"address":"a.b","change":{"actions":["create"]}},
@@ -2278,6 +2340,7 @@ secret_sources:
         assert_eq!(crate::commands::plan_counts(&c, "ghost"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn ctrl_c_stops_a_run_in_several_slots() {
         let (p, c) = bound("");
@@ -2299,6 +2362,7 @@ secret_sources:
         assert!(s.err().ends_with("dev   exit 1\nqa    not run\n"), "{}", s.err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn drift_summary_and_exit_codes() {
         let (p, c) =

@@ -39,6 +39,24 @@ jobs:
         env:
           NEXTEST_PROFILE: ci
 
+  rust-windows:
+    # The unit tests whose fakes aren't shell scripts (config, banners, state files and their locks, secret
+    # references) on Windows. The wheels job below also runs use / plan / apply against real Terraform there.
+    # ponytail: tests with shell-script fakes are #[cfg(unix)]; port the fakes (e.g. .cmd shims) if Windows bugs slip by.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install # the version pinned in rust/rust-toolchain.toml
+        working-directory: rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --profile ci
+        working-directory: rust
+
   shellcheck:
     runs-on: ubuntu-latest
     steps:

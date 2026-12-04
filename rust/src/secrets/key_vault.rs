@@ -305,6 +305,8 @@ fn pem(der: &[u8]) -> String {
 }
 
 #[cfg(test)]
+// The fakes are shell scripts, so their tests and helpers are unix-only; Windows runs the rest.
+#[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_mut))]
 pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
@@ -368,6 +370,7 @@ pub(crate) mod tests {
         })
     }
 
+    #[cfg(unix)]
     /// A project with a fake `az` in `bin/` that logs its arguments to `bin/az.log` and prints a token, or fails when
     /// a `FAIL` file sits next to it.
     pub(crate) fn with_fake_az() -> Project {
@@ -456,6 +459,7 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn reads_all_three_kinds_signing_in_once() {
         let p = with_fake_az();
@@ -511,6 +515,7 @@ pub(crate) mod tests {
         assert_eq!(base64::engine::general_purpose::STANDARD.decode(body).unwrap(), der);
     }
 
+    #[cfg(unix)]
     #[test]
     fn settings_override_the_banner_env_and_pick_the_cloud() {
         let p = with_fake_az();
@@ -548,6 +553,7 @@ pub(crate) mod tests {
         assert!(!az_calls(&p).contains("--tenant"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn failures_name_the_reference() {
         let p = with_fake_az();

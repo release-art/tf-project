@@ -415,6 +415,7 @@ mod tests {
         assert_eq!(disabled.plugin_cache_dir, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn terraform_binary_found_on_path_or_by_name() {
         let p = Project::new("");

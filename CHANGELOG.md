@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--all-slots` takes every unprotected slot (`--include-protected` adds the
   rest). The command runs in each in turn, carries on past failures (or
   stops at the first with `--fail-fast`, or on Ctrl-C), and ends with a
-  summary on stderr.
+  summary on stderr. A misspelt slot in the list stops the run before it
+  starts.
 
 ### Changed
 - `TFP_CONFIRM` takes several protected slots, comma-separated, for a run

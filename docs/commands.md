@@ -19,7 +19,8 @@ tfp -s staging plan      # staging for this one command
 `-s` takes several slots, comma-separated or repeated, and `--all-slots` takes
 every slot except protected ones; add `--include-protected` for those too.
 The command then runs in each slot in turn, in the order given (by name for
-`--all-slots`):
+`--all-slots`). A slot listed twice runs once, and a slot no banner defines
+stops the run before any slot starts:
 
 ```sh
 tfp -s dev,qa plan                       # dev, then qa

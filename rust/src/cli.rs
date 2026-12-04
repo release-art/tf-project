@@ -495,7 +495,20 @@ fn each_slot(
     mut f: impl FnMut(&Config, &mut Ctx) -> Result<i32>,
 ) -> i32 {
     let names: Vec<String> = match many {
-        Many::Named(names) => names,
+        Many::Named(mut names) => {
+            // A misspelt slot stops the run before any slot changes. A slot whose banner is gone still has its state.
+            let mut seen = std::collections::BTreeSet::new();
+            names.retain(|n| seen.insert(n.clone()));
+            for name in &names {
+                if let Err(e) = slots::resolve_slot(name, config, &ctx.cwd)
+                    && !config.state_file(name).is_file()
+                {
+                    say!(ctx.err, "{e}");
+                    return 1;
+                }
+            }
+            names
+        }
         Many::All { include_protected } => slots::list_slots(config)
             .into_iter()
             .filter(|s| include_protected || !s.protected)
@@ -2152,7 +2165,13 @@ secret_sources:
             "{err}"
         );
         // An explicit list, comma-separated or repeated, in the order given; self commands too.
-        let (code, out, err) = tfp(&p, &["-s", "qa,dev", "status"]);
+        // A slot no banner defines stops the run before it starts; a repeated one runs once.
+        let (code, _, err) = tfp(&p, &["-s", "dev,qq", "plan"]);
+        assert_eq!(
+            (code, err.as_str()),
+            (1, "no tfvars defines slot \"qq\". Available: dev, prod, qa\n")
+        );
+        let (code, out, err) = tfp(&p, &["-s", "qa,dev,qa", "status"]);
         assert_eq!(code, 0, "{err}");
         assert!(
             out.starts_with("slot        = qa (via") && out.contains("slot        = dev (via"),
@@ -2180,6 +2199,7 @@ secret_sources:
     #[test]
     fn ctrl_c_stops_a_run_in_several_slots() {
         let (p, c) = bound("");
+        p.tfvars("qa", r#"{"header":"terraform","project":"demo"}"#);
         let mut s = Streams::default();
         let mut ctx = s.ctx(&p.root);
         let code = each_slot(&c, &mut ctx, Many::Named(strings(&["dev", "qa"])), false, |_, ctx| {
